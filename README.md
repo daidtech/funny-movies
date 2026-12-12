@@ -1,10 +1,46 @@
 # Funny Movies
 
+[![CI](https://github.com/daidtech/funny-movies/actions/workflows/ci.yml/badge.svg)](https://github.com/daidtech/funny-movies/actions/workflows/ci.yml)
+![Rails 7.1](https://img.shields.io/badge/Rails-7.1-CC0000?logo=rubyonrails)
+![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs)
+![Sidekiq](https://img.shields.io/badge/Sidekiq-7-B1003E)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
 Funny Movies is a full-stack YouTube video sharing application.
 
 The project uses a Rails API backend and a Next.js frontend, with Redis, Sidekiq, and ActionCable for real-time notifications when a new video is shared.
 
-Live Demo: https://sharevideo.daidtech.com/
+**Live demo: https://sharevideo.daidtech.com/**
+
+## Engineering highlights
+
+- **Stateless JWT auth with revocation.** Devise + `devise-jwt` with a denylist table, so logout really invalidates
+  the token.
+- **Authenticated WebSockets.** The ActionCable connection decodes the same JWT (`Warden::JWTAuth::UserDecoder`) and
+  rejects anonymous sockets. Each user gets their own notification stream.
+- **Async fan-out.** Sharing a video returns at once. A Sidekiq job (`SendNotificationJob`) broadcasts to every other
+  user in the background.
+- **Data integrity at the database layer.** YouTube video hashes are unique, and titles and descriptions are
+  length-validated.
+- **Tested on both sides, in CI.** RSpec covers models, requests, controllers, jobs, channels and the cable connection.
+  Jest + Testing Library cover components, services and two integration flows (auth, sharing). GitHub Actions runs both
+  against PostgreSQL 16 + Redis 7 service containers.
+- **Production deploy.** Docker images, an nginx reverse proxy and a Railway deployment guide
+  ([docs/](docs/railway-production-deployment.md)).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Browser] -->|REST + JWT| N[nginx]
+  N --> F[Next.js 15 frontend]
+  N --> B[Rails 7.1 API]
+  B --> PG[(PostgreSQL)]
+  B -->|enqueue| R[(Redis)]
+  R --> S[Sidekiq: SendNotificationJob]
+  S -->|broadcast| C[ActionCable]
+  C -->|WebSocket, JWT-authenticated| U
+```
 
 What makes the app work is simple: one user drops a YouTube link into the system, the feed updates, and everyone else sees it move in real time.
 
@@ -305,30 +341,17 @@ npm test
 
 ---
 
-## What to do next:
+## Roadmap — what I would do next
 
-### 1. No password confirmation on registration
-- The registration form does not require users to confirm their password. Adding a password confirmation field and backend validation will help prevent user typos and improve security.
+- [ ] **Pagination** on `GET /api/v1/videos` (cursor-based), so the feed stays fast as it grows
+- [ ] **Broadcast once, not once per user**: `SendNotificationJob` loops over every user today (O(n) broadcasts).
+      A single shared stream, filtered on the client, makes it O(1)
+- [ ] **Password confirmation** on registration (frontend field + model validation)
+- [ ] **Usernames instead of emails** in the feed and notifications, so emails stay private
+- [ ] **Edit / delete own videos**: `destroy` exists in the API; add `update`, owner-only authorization and the UI
+- [ ] **Bootstrap → Tailwind CSS** migration of the frontend
+- [ ] **Upgrade to Rails 8 and the latest Next.js**, keeping both suites green
 
-### 2. No pagination on videos endpoint
-- The videos API endpoint currently returns all videos without pagination. Implementing pagination will improve performance and scalability for large datasets.
+## License
 
-### 3. Replace Email With Username (Profile Handle)
-- The application currently displays user email addresses publicly (e.g., in notifications or video feeds). For privacy and security, update the frontend and backend to avoid exposing user emails. Instead, add a profile handle (username) to each user and display this handle in place of the email wherever user identity is shown.
-- Update registration to require a unique username (profile handle).
-- Update all API responses, notifications, and UI components to use the username instead of the email for user display.
-
-### 4. Edit/Delete Shared Videos (Owner Only)
-- Users can now edit or delete videos they have shared. Only the owner of a video will see edit and delete options for their own videos in the UI.
-- The backend provides endpoints to update or remove a video, with authorization to ensure only the owner can perform these actions.
-- The frontend displays edit/delete buttons for owned videos and updates the feed in real time after changes.
-
-### 5. UI Framework Migration: Bootstrap → Tailwind CSS
-- The frontend UI has been migrated from Bootstrap to Tailwind CSS for more flexible, utility-first styling and easier customization.
-- All components and layouts now use Tailwind classes instead of Bootstrap classes.
-- The Bootstrap dependency has been removed from the project.
-
-### 6. Upgrade Rails and Next.js Versions
-- Upgrade the backend to the latest stable version of Rails for improved security, performance, and new features.
-- Upgrade the frontend to the latest stable version of Next.js for better performance, new features, and long-term support.
-- Update all related dependencies and test the application thoroughly after upgrades.
+MIT, © Dai Dinh
